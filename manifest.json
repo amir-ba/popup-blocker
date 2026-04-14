@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Cookie Popup Blocker",
+  "version": "1.0.0",
+  "description": "Automatically removes cookie consent and privacy popups using heuristics and AI",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "modules/heuristics.js",
+        "modules/cleanup.js",
+        "modules/overlay-detector.js",
+        "modules/dom-extractor.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options/options.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.openai.com"
+  }
+}

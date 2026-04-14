@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cookie Popup Blocker — Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🛡️ Cookie Popup Blocker</h1>
+      <p class="subtitle">Settings</p>
+    </header>
+
+    <section class="card">
+      <h2>OpenAI API Configuration</h2>
+      <div class="form-group">
+        <label for="apiKey">API Key</label>
+        <div class="input-with-status">
+          <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off">
+          <span id="statusDot" class="status-dot" title="Not configured"></span>
+        </div>
+        <p class="help-text">Required for AI-powered detection of unknown popups. <a href="https://platform.openai.com/api-keys" target="_blank">Get an API key</a></p>
+      </div>
+
+      <div class="form-group">
+        <label for="model">Model</label>
+        <select id="model">
+          <option value="gpt-4o-mini">gpt-4o-mini (Recommended — fast &amp; cheap)</option>
+          <option value="gpt-4o">gpt-4o (Better accuracy)</option>
+          <option value="gpt-4-turbo">gpt-4-turbo (Most capable)</option>
+        </select>
+      </div>
+
+      <button id="saveBtn" class="btn btn-primary">Save Settings</button>
+      <span id="saveStatus" class="save-status"></span>
+    </section>
+
+    <section class="card">
+      <h2>Statistics</h2>
+      <div class="stats-grid">
+        <div class="stat">
+          <span class="stat-value" id="totalBlocked">0</span>
+          <span class="stat-label">Popups Blocked</span>
+        </div>
+        <div class="stat">
+          <span class="stat-value" id="cachedDomains">0</span>
+          <span class="stat-label">Cached Domains</span>
+        </div>
+        <div class="stat">
+          <span class="stat-value" id="cacheHits">0</span>
+          <span class="stat-label">Cache Hits</span>
+        </div>
+      </div>
+      <button id="clearCacheBtn" class="btn btn-secondary">Clear Cache</button>
+    </section>
+
+    <footer>
+      <p>Heuristic detection works without an API key. AI detection requires OpenAI.</p>
+    </footer>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

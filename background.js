@@ -1,0 +1,213 @@
+// Service Worker — LLM API calls, cache management, badge updates
+
+const CACHE_PREFIX = 'cpc_';
+const DEFAULT_TTL_DAYS = 30;
+const DEFAULT_MODEL = 'gpt-4o-mini';
+
+const SYSTEM_PROMPT = `You are a DOM analyzer. Given DOM element skeletons from a webpage, identify which element is a cookie/data privacy consent popup or banner.
+
+Respond ONLY with valid JSON in this exact format:
+{"found": true, "index": 0, "selector": "#cookie-banner", "backdrop_hint": ".overlay-backdrop"}
+
+- "found": boolean — whether a cookie/privacy popup was found
+- "index": number — the index of the popup element in the provided array
+- "selector": string — a CSS selector that uniquely identifies the popup element
+- "backdrop_hint": string or null — CSS selector for the backdrop/overlay element, if any
+
+If no cookie/privacy popup is found, respond with:
+{"found": false, "index": -1, "selector": "", "backdrop_hint": null}`;
+
+// --- LLM API ---
+
+async function callOpenAI(apiKey, model, skeletonsPayload) {
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: model || DEFAULT_MODEL,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: skeletonsPayload },
+      ],
+      temperature: 0,
+      max_tokens: 150,
+    }),
+  });
+
+  if (!response.ok) {
+    const error = await response.text();
+    throw new Error(`OpenAI API error (${response.status}): ${error}`);
+  }
+
+  const data = await response.json();
+  const content = data.choices?.[0]?.message?.content?.trim();
+  if (!content) throw new Error('Empty response from OpenAI');
+
+  // Strip markdown code fences if present
+  const cleaned = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+  return JSON.parse(cleaned);
+}
+
+function validateLLMResponse(result) {
+  if (typeof result !== 'object' || result === null) return false;
+  if (typeof result.found !== 'boolean') return false;
+  if (result.found) {
+    if (typeof result.index !== 'number' || result.index < 0) return false;
+    if (typeof result.selector !== 'string' || !result.selector) return false;
+  }
+  return true;
+}
+
+// --- Cache ---
+
+function getCacheKey(domain) {
+  return `${CACHE_PREFIX}${domain}`;
+}
+
+async function cacheGet(domain) {
+  const key = getCacheKey(domain);
+  const result = await chrome.storage.local.get(key);
+  const entry = result[key];
+  if (!entry) return null;
+
+  const settings = await chrome.storage.local.get({ cacheTTLDays: DEFAULT_TTL_DAYS });
+  const ttlMs = settings.cacheTTLDays * 24 * 60 * 60 * 1000;
+  if (Date.now() - entry.timestamp > ttlMs) {
+    await chrome.storage.local.remove(key);
+    return null;
+  }
+
+  entry.hitCount = (entry.hitCount || 0) + 1;
+  await chrome.storage.local.set({ [key]: entry });
+  return entry;
+}
+
+async function cacheSet(domain, selector, backdropSelector) {
+  const key = getCacheKey(domain);
+  await chrome.storage.local.set({
+    [key]: {
+      selector,
+      backdropSelector: backdropSelector || null,
+      timestamp: Date.now(),
+      hitCount: 0,
+    },
+  });
+}
+
+async function cacheClear() {
+  const all = await chrome.storage.local.get(null);
+  const cacheKeys = Object.keys(all).filter(k => k.startsWith(CACHE_PREFIX));
+  if (cacheKeys.length > 0) {
+    await chrome.storage.local.remove(cacheKeys);
+  }
+  return cacheKeys.length;
+}
+
+async function getCacheStats() {
+  const all = await chrome.storage.local.get(null);
+  const cacheEntries = Object.entries(all).filter(([k]) => k.startsWith(CACHE_PREFIX));
+  return {
+    domainCount: cacheEntries.length,
+    totalHits: cacheEntries.reduce((sum, [, v]) => sum + (v.hitCount || 0), 0),
+  };
+}
+
+// --- Badge ---
+
+async function updateBadge(tabId, type, count) {
+  try {
+    switch (type) {
+      case 'blocked':
+        await chrome.action.setBadgeText({ text: String(count), tabId });
+        await chrome.action.setBadgeBackgroundColor({ color: '#4CAF50', tabId });
+        break;
+      case 'none':
+        await chrome.action.setBadgeText({ text: '', tabId });
+        break;
+      case 'no-key':
+        await chrome.action.setBadgeText({ text: '!', tabId });
+        await chrome.action.setBadgeBackgroundColor({ color: '#F44336', tabId });
+        break;
+    }
+  } catch (e) {
+    // Tab may have been closed
+  }
+}
+
+// --- Stats ---
+
+async function incrementBlockedCount(count = 1) {
+  const result = await chrome.storage.local.get({ totalBlocked: 0 });
+  await chrome.storage.local.set({ totalBlocked: result.totalBlocked + count });
+}
+
+// --- Message Handling ---
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const tabId = sender.tab?.id;
+
+  switch (message.type) {
+    case 'cache-get':
+      cacheGet(message.domain).then(entry => {
+        sendResponse({ cached: !!entry, entry });
+      });
+      return true;
+
+    case 'cache-set':
+      cacheSet(message.domain, message.selector, message.backdropSelector).then(() => {
+        sendResponse({ success: true });
+      });
+      return true;
+
+    case 'cache-clear':
+      cacheClear().then(count => {
+        sendResponse({ success: true, cleared: count });
+      });
+      return true;
+
+    case 'cache-stats':
+      getCacheStats().then(stats => {
+        sendResponse(stats);
+      });
+      return true;
+
+    case 'llm-detect':
+      (async () => {
+        try {
+          const settings = await chrome.storage.local.get({ apiKey: '', model: DEFAULT_MODEL });
+          if (!settings.apiKey) {
+            updateBadge(tabId, 'no-key');
+            sendResponse({ error: 'No API key configured' });
+            return;
+          }
+          const result = await callOpenAI(settings.apiKey, settings.model, message.payload);
+          if (!validateLLMResponse(result)) {
+            sendResponse({ error: 'Invalid LLM response format' });
+            return;
+          }
+          sendResponse({ result });
+        } catch (e) {
+          console.error('[Popup Blocker] LLM error:', e.message);
+          sendResponse({ error: e.message });
+        }
+      })();
+      return true;
+
+    case 'update-badge':
+      updateBadge(tabId, message.badgeType, message.count);
+      incrementBlockedCount(message.count || 0);
+      sendResponse({ success: true });
+      return true;
+
+    case 'get-stats':
+      (async () => {
+        const cacheStats = await getCacheStats();
+        const { totalBlocked = 0 } = await chrome.storage.local.get({ totalBlocked: 0 });
+        sendResponse({ ...cacheStats, totalBlocked });
+      })();
+      return true;
+  }
+});
