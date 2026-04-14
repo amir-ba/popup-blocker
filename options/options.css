@@ -67,6 +67,7 @@ header h1 {
   gap: 8px;
 }
 
+input[type="text"],
 input[type="password"],
 select {
   width: 100%;
@@ -78,6 +79,7 @@ select {
   transition: border-color 0.2s;
 }
 
+input[type="text"]:focus,
 input[type="password"]:focus,
 select:focus {
   outline: none;
@@ -100,6 +102,21 @@ select:focus {
 
 .status-dot.not-configured {
   background: #F44336;
+}
+
+.status-dot.invalid {
+  background: #F44336;
+  animation: pulse-dot 1s ease-in-out 3;
+}
+
+.status-dot.validating {
+  background: #FF9800;
+  animation: pulse-dot 0.8s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
 }
 
 .help-text {
@@ -150,6 +167,11 @@ select:focus {
   background: #ddd;
 }
 
+.button-row {
+  display: flex;
+  align-items: center;
+}
+
 .save-status {
   font-size: 13px;
   margin-left: 12px;
@@ -160,6 +182,35 @@ select:focus {
 
 .save-status.show {
   opacity: 1;
+}
+
+.validation-msg {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.validation-msg.hidden {
+  display: none;
+}
+
+.validation-msg.error {
+  background: #FFF3F3;
+  border: 1px solid #F44336;
+  color: #C62828;
+}
+
+.validation-msg.success {
+  background: #F1F8E9;
+  border: 1px solid #4CAF50;
+  color: #2E7D32;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .stats-grid {

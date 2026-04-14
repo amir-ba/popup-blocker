@@ -14,7 +14,13 @@
     </header>
 
     <section class="card">
-      <h2>OpenAI API Configuration</h2>
+      <h2>LLM Provider Configuration</h2>
+      <div class="form-group">
+        <label for="baseUrl">Base URL</label>
+        <input type="text" id="baseUrl" placeholder="https://api.openai.com/v1" autocomplete="off">
+        <p class="help-text">OpenAI-compatible endpoint. Use for Ollama, LM Studio, or other providers.</p>
+      </div>
+
       <div class="form-group">
         <label for="apiKey">API Key</label>
         <div class="input-with-status">
@@ -31,10 +37,14 @@
           <option value="gpt-4o">gpt-4o (Better accuracy)</option>
           <option value="gpt-4-turbo">gpt-4-turbo (Most capable)</option>
         </select>
+        <p class="help-text">Custom models can be typed in the field above if your provider supports others.</p>
       </div>
 
-      <button id="saveBtn" class="btn btn-primary">Save Settings</button>
-      <span id="saveStatus" class="save-status"></span>
+      <div class="button-row">
+        <button id="saveBtn" class="btn btn-primary">Save Settings</button>
+        <span id="saveStatus" class="save-status"></span>
+      </div>
+      <div id="validationMsg" class="validation-msg hidden"></div>
     </section>
 
     <section class="card">
@@ -57,7 +67,7 @@
     </section>
 
     <footer>
-      <p>Heuristic detection works without an API key. AI detection requires OpenAI.</p>
+      <p>Heuristic detection works without an API key. AI detection requires an OpenAI-compatible provider.</p>
     </footer>
   </div>
   <script src="options.js"></script>

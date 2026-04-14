@@ -3,6 +3,7 @@
 const CACHE_PREFIX = 'cpc_';
 const DEFAULT_TTL_DAYS = 30;
 const DEFAULT_MODEL = 'gpt-4o-mini';
+const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
 const SYSTEM_PROMPT = `You are a DOM analyzer. Given DOM element skeletons from a webpage, identify which element is a cookie/data privacy consent popup or banner.
 
@@ -19,8 +20,15 @@ If no cookie/privacy popup is found, respond with:
 
 // --- LLM API ---
 
-async function callOpenAI(apiKey, model, skeletonsPayload) {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+function normalizeBaseUrl(url) {
+  url = (url || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
+  if (!url.includes('/v1')) url += '/v1';
+  return url;
+}
+
+async function callOpenAI(apiKey, model, skeletonsPayload, baseUrl) {
+  const endpoint = `${normalizeBaseUrl(baseUrl)}/chat/completions`;
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -177,13 +185,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'llm-detect':
       (async () => {
         try {
-          const settings = await chrome.storage.local.get({ apiKey: '', model: DEFAULT_MODEL });
+          const settings = await chrome.storage.local.get({ apiKey: '', model: DEFAULT_MODEL, baseUrl: DEFAULT_BASE_URL });
           if (!settings.apiKey) {
             updateBadge(tabId, 'no-key');
             sendResponse({ error: 'No API key configured' });
             return;
           }
-          const result = await callOpenAI(settings.apiKey, settings.model, message.payload);
+          const result = await callOpenAI(settings.apiKey, settings.model, message.payload, settings.baseUrl);
           if (!validateLLMResponse(result)) {
             sendResponse({ error: 'Invalid LLM response format' });
             return;
@@ -192,6 +200,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         } catch (e) {
           console.error('[Popup Blocker] LLM error:', e.message);
           sendResponse({ error: e.message });
+        }
+      })();
+      return true;
+
+    case 'validate-key':
+      (async () => {
+        try {
+          const baseUrl = normalizeBaseUrl(message.baseUrl);
+          const response = await fetch(`${baseUrl}/models`, {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${message.apiKey}`,
+            },
+          });
+          if (response.ok) {
+            sendResponse({ valid: true });
+          } else {
+            const body = await response.text();
+            let detail = `HTTP ${response.status}`;
+            try {
+              const json = JSON.parse(body);
+              detail = json.error?.message || detail;
+            } catch (e) { /* use status */ }
+            sendResponse({ valid: false, error: detail });
+          }
+        } catch (e) {
+          sendResponse({ valid: false, error: e.message });
         }
       })();
       return true;
