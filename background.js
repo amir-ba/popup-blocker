@@ -2,21 +2,29 @@
 
 const CACHE_PREFIX = 'cpc_';
 const DEFAULT_TTL_DAYS = 30;
+const DEFAULT_NO_POPUP_TTL_HOURS = 6;
 const DEFAULT_MODEL = 'gpt-4o-mini';
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
 const SYSTEM_PROMPT = `You are a DOM analyzer. Given DOM element skeletons from a webpage, identify which element is a cookie/data privacy consent popup or banner.
 
 Respond ONLY with valid JSON in this exact format:
-{"found": true, "index": 0, "selector": "#cookie-banner", "backdrop_hint": ".overlay-backdrop"}
+{"found": true, "index": 0, "selector": "#cookie-banner", "closeButtonIndex": 1, "denyButtonIndex": 2, "acceptButtonIndex": -1}
 
 - "found": boolean — whether a cookie/privacy popup was found
 - "index": number — the index of the popup element in the provided array
 - "selector": string — a CSS selector that uniquely identifies the popup element
-- "backdrop_hint": string or null — CSS selector for the backdrop/overlay element, if any
+- "closeButtonIndex": number — index in popup.buttons for close/dismiss option, or -1 if unavailable
+- "denyButtonIndex": number — index in popup.buttons for deny/reject/necessary-only option, or -1 if unavailable
+- "acceptButtonIndex": number — index in popup.buttons for accept/agree option, or -1 if unavailable
+
+Rules:
+- Prefer setting closeButtonIndex first when available.
+- Prefer denyButtonIndex second when close is not viable.
+- acceptButtonIndex is last resort only.
 
 If no cookie/privacy popup is found, respond with:
-{"found": false, "index": -1, "selector": "", "backdrop_hint": null}`;
+{"found": false, "index": -1, "selector": "", "closeButtonIndex": -1, "denyButtonIndex": -1, "acceptButtonIndex": -1}`;
 
 // --- LLM API ---
 
@@ -62,6 +70,16 @@ async function callOpenAI(apiKey, model, skeletonsPayload, baseUrl) {
 function validateLLMResponse(result) {
   if (typeof result !== 'object' || result === null) return false;
   if (typeof result.found !== 'boolean') return false;
+
+  const buttonIndexFields = ['closeButtonIndex', 'denyButtonIndex', 'acceptButtonIndex'];
+  for (const field of buttonIndexFields) {
+    if (result[field] !== undefined) {
+      if (typeof result[field] !== 'number' || !Number.isInteger(result[field]) || result[field] < -1) {
+        return false;
+      }
+    }
+  }
+
   if (result.found) {
     if (typeof result.index !== 'number' || result.index < 0) return false;
     if (typeof result.selector !== 'string' || !result.selector) return false;
@@ -83,7 +101,10 @@ async function cacheGet(domain) {
 
   const settings = await chrome.storage.local.get({ cacheTTLDays: DEFAULT_TTL_DAYS });
   const ttlMs = settings.cacheTTLDays * 24 * 60 * 60 * 1000;
-  if (Date.now() - entry.timestamp > ttlMs) {
+  const noPopupTtlMs = DEFAULT_NO_POPUP_TTL_HOURS * 60 * 60 * 1000;
+  const effectiveTtlMs = entry.noPopup ? Math.min(ttlMs, noPopupTtlMs) : ttlMs;
+
+  if (Date.now() - entry.timestamp > effectiveTtlMs) {
     await chrome.storage.local.remove(key);
     return null;
   }
@@ -95,10 +116,12 @@ async function cacheGet(domain) {
 
 async function cacheSet(domain, selector, backdropSelector) {
   const key = getCacheKey(domain);
+  const noPopup = !selector;
   await chrome.storage.local.set({
     [key]: {
-      selector,
+      selector: selector || null,
       backdropSelector: backdropSelector || null,
+      noPopup,
       timestamp: Date.now(),
       hitCount: 0,
     },
@@ -227,6 +250,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           }
         } catch (e) {
           sendResponse({ valid: false, error: e.message });
+        }
+      })();
+      return true;
+
+    case 'list-models':
+      (async () => {
+        try {
+          const baseUrl = normalizeBaseUrl(message.baseUrl);
+          const response = await fetch(`${baseUrl}/models`, {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${message.apiKey}`,
+            },
+          });
+          if (!response.ok) {
+            const body = await response.text();
+            let detail = `HTTP ${response.status}`;
+            try {
+              const json = JSON.parse(body);
+              detail = json.error?.message || detail;
+            } catch (e) { /* use status */ }
+            sendResponse({ models: [], error: detail });
+            return;
+          }
+          const data = await response.json();
+          const models = (data.data || [])
+            .map(m => m.id)
+            .filter(Boolean)
+            .sort((a, b) => a.localeCompare(b));
+          sendResponse({ models });
+        } catch (e) {
+          sendResponse({ models: [], error: e.message });
         }
       })();
       return true;

@@ -2,6 +2,44 @@
 const DomExtractor = (() => {
   const MAX_TEXT_PREVIEW = 200;
   const MAX_CHILDREN_DEPTH = 2;
+  const MAX_BUTTONS = 20;
+  const CLICKABLE_SELECTOR = [
+    'button',
+    'a',
+    '[role="button"]',
+    'input[type="button"]',
+    'input[type="submit"]',
+    '[onclick]',
+  ].join(', ');
+
+  function getVisibleClickables(container) {
+    if (!container) return [];
+    return Array.from(container.querySelectorAll(CLICKABLE_SELECTOR)).filter((el) => {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+  }
+
+  function getButtonText(el) {
+    return ((el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ')).substring(0, 120);
+  }
+
+  function extractButtons(container) {
+    const clickables = getVisibleClickables(container).slice(0, MAX_BUTTONS);
+    return clickables.map((el, index) => ({
+      index,
+      tag: el.tagName.toLowerCase(),
+      text: getButtonText(el),
+      ariaLabel: (el.getAttribute('aria-label') || '').trim().substring(0, 120),
+      title: (el.getAttribute('title') || '').trim().substring(0, 120),
+      id: el.id || '',
+      classes: Array.from(el.classList).slice(0, 8),
+    }));
+  }
 
   function extractSkeleton(element, depth = 0) {
     if (!element || depth > MAX_CHILDREN_DEPTH) return null;
@@ -37,6 +75,10 @@ const DomExtractor = (() => {
       },
     };
 
+    if (depth === 0) {
+      skeleton.buttons = extractButtons(element);
+    }
+
     if (depth < MAX_CHILDREN_DEPTH && element.children.length > 0) {
       skeleton.children = [];
       const maxChildren = depth === 0 ? 10 : 5;
@@ -67,5 +109,5 @@ const DomExtractor = (() => {
     return payload;
   }
 
-  return { extractSkeleton, buildPromptPayload };
+  return { extractSkeleton, buildPromptPayload, getVisibleClickables, extractButtons };
 })();

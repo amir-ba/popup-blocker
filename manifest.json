@@ -13,6 +13,7 @@
       "matches": ["<all_urls>"],
       "js": [
         "modules/heuristics.js",
+        "modules/button-clicker.js",
         "modules/cleanup.js",
         "modules/overlay-detector.js",
         "modules/dom-extractor.js",
@@ -28,6 +29,6 @@
     "128": "icons/icon128.png"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://* http://localhost:* http://127.0.0.1:*"
+    "extension_pages": "script-src 'self'; object-src 'self'"
   }
 }

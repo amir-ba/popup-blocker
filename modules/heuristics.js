@@ -15,6 +15,7 @@ const CookiePopupHeuristics = (() => {
     '#evidon-barrier-wrapper',
     '#evidon-banner',
     '#usercentrics-root',
+    '#usercentrics-cmp-ui',
     '#cookiescript_injected',
     '#cookiescript_wrapper',
     '#hs-eu-cookie-confirmation',
@@ -48,6 +49,12 @@ const CookiePopupHeuristics = (() => {
     '#cookie-policy-panel',
     '#cookie-consent-banner',
     '#cookie-consent-dialog',
+    '#notice',
+    '#cookie-hint',
+    '#consent-layer',
+    '#privacy-layer',
+    '#dsgvo-notice',
+    '[id^="sp_message_container"]',
   ];
 
   const CLASS_SELECTORS = [
@@ -82,6 +89,10 @@ const CookiePopupHeuristics = (() => {
     '.cmp-banner',
     '.cookie-alert',
     '.snigel-cmp-framework',
+    '.notice-cookie',
+    '.dsgvo-banner',
+    '.privacy-layer',
+    '.consent-layer',
   ];
 
   const ATTRIBUTE_SELECTORS = [
@@ -98,9 +109,22 @@ const CookiePopupHeuristics = (() => {
     '[role="alertdialog"][class*="cookie" i]',
     '[data-testid*="cookie" i]',
     '[data-testid*="consent" i]',
+    '[id^="sp_message_container"]',
+    'iframe[id^="sp_message_iframe"]',
+    '.sp_message_container',
   ];
 
   const ALL_SELECTORS = [...ID_SELECTORS, ...CLASS_SELECTORS, ...ATTRIBUTE_SELECTORS];
+
+  function isVisible(el) {
+    // offsetParent is null for position:fixed and hidden elements
+    // So we need to check computed style directly for fixed elements
+    if (el.offsetParent !== null) return true;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    if (style.position === 'fixed' || style.position === 'sticky') return true;
+    return false;
+  }
 
   function findByHeuristic() {
     const found = [];
@@ -108,7 +132,7 @@ const CookiePopupHeuristics = (() => {
       try {
         const elements = document.querySelectorAll(selector);
         elements.forEach(el => {
-          if (!found.includes(el) && el.offsetParent !== null) {
+          if (!found.includes(el) && isVisible(el)) {
             found.push(el);
           }
         });

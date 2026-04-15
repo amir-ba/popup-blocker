@@ -1,73 +1,5 @@
-// DOM cleanup: element removal, backdrop removal, scroll restoration
+// DOM cleanup: button clicking, scroll restoration, post-dismiss monitoring
 const PopupCleanup = (() => {
-
-  function removeElement(el) {
-    if (el && el.parentNode) {
-      el.parentNode.removeChild(el);
-      return true;
-    }
-    return false;
-  }
-
-  function isBackdropElement(el) {
-    const style = window.getComputedStyle(el);
-    const position = style.position;
-    const zIndex = parseInt(style.zIndex, 10) || 0;
-    const opacity = parseFloat(style.opacity);
-    const bgColor = style.backgroundColor;
-
-    if (position !== 'fixed' && position !== 'absolute') return false;
-
-    const rect = el.getBoundingClientRect();
-    const viewportCoverage = (rect.width * rect.height) / (window.innerWidth * window.innerHeight);
-    if (viewportCoverage < 0.5) return false;
-
-    const isSemiTransparent = bgColor.includes('rgba') && !bgColor.includes('rgba(0, 0, 0, 0)');
-    const isHighZIndex = zIndex > 100;
-    const isLowOpacity = opacity < 1 && opacity > 0;
-
-    return (isSemiTransparent || isLowOpacity) && isHighZIndex;
-  }
-
-  function removeBackdrop(el) {
-    const removedBackdrops = [];
-
-    // Check siblings
-    if (el && el.parentNode) {
-      const siblings = Array.from(el.parentNode.children);
-      for (const sibling of siblings) {
-        if (sibling === el) continue;
-        if (isBackdropElement(sibling)) {
-          removeElement(sibling);
-          removedBackdrops.push(sibling);
-        }
-      }
-    }
-
-    // Check common backdrop selectors
-    const backdropSelectors = [
-      '.modal-backdrop',
-      '.overlay-backdrop',
-      '.cookie-overlay',
-      '.consent-overlay',
-      '.cc-overlay',
-      '[class*="backdrop"]',
-      '.cmp-overlay',
-    ];
-
-    for (const selector of backdropSelectors) {
-      try {
-        document.querySelectorAll(selector).forEach(backdrop => {
-          if (!removedBackdrops.includes(backdrop)) {
-            removeElement(backdrop);
-            removedBackdrops.push(backdrop);
-          }
-        });
-      } catch (e) { /* skip */ }
-    }
-
-    return removedBackdrops.length;
-  }
 
   function restoreScrolling() {
     const targets = [document.body, document.documentElement];
@@ -92,7 +24,40 @@ const PopupCleanup = (() => {
     );
   }
 
-  function cleanupPopup(selectorOrElement) {
+  /**
+   * After clicking a dismiss button, watch for the popup to disappear
+   * and then restore scrolling once it does.
+   */
+  function watchForRemoval(el, timeout = 3000) {
+    const check = () => {
+      if (!el.isConnected) {
+        restoreScrolling();
+        return;
+      }
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) {
+        restoreScrolling();
+        return;
+      }
+    };
+
+    // Check periodically — the site's own JS will handle removal/hiding
+    const interval = setInterval(check, 200);
+    setTimeout(() => {
+      clearInterval(interval);
+      // Final attempt to restore scrolling regardless
+      restoreScrolling();
+    }, timeout);
+
+    // Also restore immediately in case clicking was enough
+    setTimeout(restoreScrolling, 100);
+  }
+
+  /**
+   * Try to dismiss a popup by finding and clicking the best button inside it.
+   * Returns { dismissed: true/false, type, text }.
+   */
+  function dismissPopup(selectorOrElement) {
     let elements;
     if (typeof selectorOrElement === 'string') {
       elements = Array.from(document.querySelectorAll(selectorOrElement));
@@ -101,17 +66,19 @@ const PopupCleanup = (() => {
     } else if (Array.isArray(selectorOrElement)) {
       elements = selectorOrElement;
     } else {
-      return 0;
+      return { dismissed: false };
     }
 
-    let removed = 0;
     for (const el of elements) {
-      removeBackdrop(el);
-      if (removeElement(el)) removed++;
+      const result = ButtonClicker.dismissPopup(el);
+      if (result.clicked) {
+        watchForRemoval(el);
+        return { dismissed: true, type: result.type, text: result.text };
+      }
     }
-    restoreScrolling();
-    return removed;
+
+    return { dismissed: false };
   }
 
-  return { removeElement, removeBackdrop, restoreScrolling, cleanupPopup, isBackdropElement };
+  return { restoreScrolling, dismissPopup, watchForRemoval };
 })();

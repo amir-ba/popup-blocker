@@ -1,7 +1,11 @@
 // Options page — Settings logic
 const baseUrlInput = document.getElementById('baseUrl');
 const apiKeyInput = document.getElementById('apiKey');
-const modelSelect = document.getElementById('model');
+const modelInput = document.getElementById('model');
+const modelList = document.getElementById('modelList');
+const modelHelpText = document.getElementById('modelHelpText');
+const fetchModelsBtn = document.getElementById('fetchModelsBtn');
+const debugModeCheckbox = document.getElementById('debugMode');
 const saveBtn = document.getElementById('saveBtn');
 const saveStatus = document.getElementById('saveStatus');
 const statusDot = document.getElementById('statusDot');
@@ -14,11 +18,17 @@ const clearCacheBtn = document.getElementById('clearCacheBtn');
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
 // Load saved settings
-chrome.storage.local.get({ apiKey: '', model: 'gpt-4o-mini', baseUrl: DEFAULT_BASE_URL }, (settings) => {
+chrome.storage.local.get({ apiKey: '', model: 'gpt-4o-mini', baseUrl: DEFAULT_BASE_URL, debugMode: false }, (settings) => {
   baseUrlInput.value = settings.baseUrl || DEFAULT_BASE_URL;
   apiKeyInput.value = settings.apiKey;
-  modelSelect.value = settings.model;
+  modelInput.value = settings.model || 'gpt-4o-mini';
+  debugModeCheckbox.checked = !!settings.debugMode;
   updateStatusDot(settings.apiKey ? 'configured' : 'not-configured');
+
+  // Auto-fetch models if API key is configured
+  if (settings.apiKey) {
+    fetchModels(settings.baseUrl || DEFAULT_BASE_URL, settings.apiKey);
+  }
 });
 
 // Load stats
@@ -37,14 +47,15 @@ loadStats();
 // Save settings with validation
 saveBtn.addEventListener('click', async () => {
   const apiKey = apiKeyInput.value.trim();
-  const model = modelSelect.value;
+  const model = modelInput.value.trim() || 'gpt-4o-mini';
   const baseUrl = baseUrlInput.value.trim() || DEFAULT_BASE_URL;
+  const debugMode = debugModeCheckbox.checked;
 
   hideValidation();
 
   if (!apiKey) {
     // Save without validation — heuristics-only mode
-    chrome.storage.local.set({ apiKey, model, baseUrl }, () => {
+    chrome.storage.local.set({ apiKey, model, baseUrl, debugMode }, () => {
       updateStatusDot('not-configured');
       showSaveStatus('✓ Saved (heuristics only)');
     });
@@ -63,7 +74,7 @@ saveBtn.addEventListener('click', async () => {
       saveBtn.textContent = 'Save Settings';
 
       if (response?.valid) {
-        chrome.storage.local.set({ apiKey, model, baseUrl }, () => {
+        chrome.storage.local.set({ apiKey, model, baseUrl, debugMode }, () => {
           updateStatusDot('configured');
           showSaveStatus('✓ Saved — API key is valid');
           hideValidation();
@@ -114,3 +125,47 @@ function hideValidation() {
   validationMsg.className = 'validation-msg hidden';
   validationMsg.textContent = '';
 }
+
+// --- Fetch models from provider ---
+
+function fetchModels(baseUrl, apiKey) {
+  fetchModelsBtn.disabled = true;
+  fetchModelsBtn.textContent = 'Loading…';
+  modelHelpText.textContent = 'Fetching models from provider…';
+
+  chrome.runtime.sendMessage(
+    { type: 'list-models', apiKey, baseUrl },
+    (response) => {
+      fetchModelsBtn.disabled = false;
+      fetchModelsBtn.textContent = 'Fetch Models';
+
+      if (response?.models && response.models.length > 0) {
+        populateModelList(response.models);
+        modelHelpText.textContent = `${response.models.length} models available from provider.`;
+      } else {
+        modelHelpText.textContent = response?.error
+          ? `Could not fetch models: ${response.error}`
+          : 'No models found. Type a model name manually.';
+      }
+    }
+  );
+}
+
+function populateModelList(models) {
+  modelList.innerHTML = '';
+  for (const model of models) {
+    const option = document.createElement('option');
+    option.value = model;
+    modelList.appendChild(option);
+  }
+}
+
+fetchModelsBtn.addEventListener('click', () => {
+  const apiKey = apiKeyInput.value.trim();
+  const baseUrl = baseUrlInput.value.trim() || DEFAULT_BASE_URL;
+  if (!apiKey) {
+    modelHelpText.textContent = 'Enter an API key first to fetch models.';
+    return;
+  }
+  fetchModels(baseUrl, apiKey);
+});
