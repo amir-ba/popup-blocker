@@ -22,6 +22,8 @@ Rules:
 - Prefer setting closeButtonIndex first when available.
 - Prefer denyButtonIndex second when close is not viable.
 - acceptButtonIndex is last resort only.
+- Never classify generic confirmation, delete, save, checkout, payment, sign-out, or unsaved-changes dialogs as cookie/privacy popups.
+- Ignore generic modal dialogs whose only signals are buttons like Confirm, Continue, OK, Cancel, Yes, or No.
 
 If no cookie/privacy popup is found, respond with:
 {"found": false, "index": -1, "selector": "", "closeButtonIndex": -1, "denyButtonIndex": -1, "acceptButtonIndex": -1}`;
@@ -48,8 +50,7 @@ async function callOpenAI(apiKey, model, skeletonsPayload, baseUrl) {
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: skeletonsPayload },
       ],
-      temperature: 0,
-      max_tokens: 150,
+      max_completion_tokens: 150,
     }),
   });
 

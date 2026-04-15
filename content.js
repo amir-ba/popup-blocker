@@ -262,8 +262,20 @@
     return isElementVisible(element);
   }
 
+  function shouldSkipDismissTarget(element, reason = 'candidate') {
+    if (!element) return false;
+
+    const strongPrivacySignal = OverlayDetector.hasStrongPrivacySignal(element);
+    const isConfirmation = OverlayDetector.isLikelyConfirmationDialog(element, strongPrivacySignal);
+    if (!isConfirmation) return false;
+
+    dbg(`Skipping likely confirmation dialog (${reason})`);
+    return true;
+  }
+
   async function dismissWithVerification({ element, selector = null, verificationSelectors = [], maxAttempts = 3, waitMs = 400 }) {
     if (!element) return false;
+    if (shouldSkipDismissTarget(element, selector || 'direct-dismiss')) return false;
     dbgGroup(`dismissWithVerification (selector=${selector}, maxAttempts=${maxAttempts})`);
 
     let currentElement = element;
@@ -318,6 +330,7 @@
 
   async function dismissWithLLMPlan(candidate, llmResult) {
     if (!candidate?.element) return false;
+    if (shouldSkipDismissTarget(candidate.element, llmResult?.selector || 'llm-plan')) return false;
 
     const selector = llmResult?.selector || null;
     const buttonOrder = getLLMButtonOrder(llmResult);

@@ -8,37 +8,74 @@ const OverlayDetector = (() => {
   const NAV_HEIGHT_MAX = 80;
 
   const PRIVACY_KEYWORDS = [
-    'cookie', 'consent', 'privacy', 'gdpr', 'data protection',
-    'we use', 'accept', 'agree', 'preferences', 'tracking',
-    'personalize', 'personalise', 'third party', 'analytics',
-    'advertising', 'legitimate interest', 'opt out', 'opt-out',
-    'manage cookies', 'cookie policy', 'privacy policy',
-    'necessary cookies', 'functional cookies', 'reject all',
-    'accept all', 'cookie settings', 'cookie preferences',
-    'datenschutz', 'einwilligung', 'einverstanden', // German
-    'tout refuser', 'tout accepter', // French
-    'rechazar todo', 'aceptar todo', // Spanish
+    'cookie', 'cookies', 'consent', 'privacy', 'gdpr', 'data protection',
+    'tracking', 'third party', 'analytics', 'advertising',
+    'legitimate interest', 'manage cookies', 'cookie policy',
+    'privacy policy', 'necessary cookies', 'functional cookies',
+    'cookie settings', 'cookie preferences', 'datenschutz',
+    'einwilligung', 'rechazar todo', 'aceptar todo',
+    'tout refuser', 'tout accepter',
+  ];
+
+  const ACTION_ONLY_KEYWORDS = [
+    'accept all', 'reject all', 'allow all', 'agree', 'accept',
+    'preferences', 'manage preferences', 'customize', 'customise',
+    'save preferences', 'continue without accepting',
+  ];
+
+  const EXPLICIT_PRIVACY_ATTRIBUTE_SELECTORS = [
+    '[data-cookieconsent]',
+    '[data-cookie-banner]',
+    '[data-cookie-notice]',
+    '[aria-label*="cookie" i]',
+    '[aria-label*="consent" i]',
+    '[aria-label*="privacy" i]',
+    '[aria-label*="gdpr" i]',
+    '[data-testid*="cookie" i]',
+    '[data-testid*="consent" i]',
   ];
 
   const PRIVACY_SELECTORS = [
-    '[role="dialog"]',
-    '[role="alertdialog"]',
     '[aria-modal="true"]',
+    '[role="dialog"][aria-label*="cookie" i]',
+    '[role="dialog"][aria-label*="consent" i]',
+    '[role="dialog"][aria-label*="privacy" i]',
+    '[role="alertdialog"][aria-label*="cookie" i]',
+    '[role="alertdialog"][aria-label*="consent" i]',
+    '[role="alertdialog"][aria-label*="privacy" i]',
   ];
 
   const PRIVACY_CLASS_ID_PATTERNS = [
     /cookie/i, /consent/i, /gdpr/i, /privacy/i, /cmp/i,
-    /banner/i, /notice/i, /popup/i, /modal/i, /overlay/i,
     /datenschutz/i, /cc[-_]?banner/i, /cc[-_]?window/i,
+  ];
+
+  const CONFIRMATION_KEYWORDS = [
+    'are you sure', 'confirmation', 'confirm', 'cancel', 'delete',
+    'remove', 'discard', 'unsaved', 'submit', 'save changes',
+    'leave this page', 'logout', 'log out', 'sign out',
+    'purchase', 'payment', 'checkout', 'order', 'proceed',
   ];
 
   function hasPrivacyText(el) {
     const text = (el.textContent || '').toLowerCase().substring(0, 2000);
-    return PRIVACY_KEYWORDS.some(keyword => text.includes(keyword));
+    const hasStrongKeyword = PRIVACY_KEYWORDS.some(keyword => text.includes(keyword));
+    if (hasStrongKeyword) return true;
+
+    const hasActionKeyword = ACTION_ONLY_KEYWORDS.some(keyword => text.includes(keyword));
+    if (!hasActionKeyword) return false;
+
+    return /cookie|consent|privacy|gdpr|tracking|analytics|advertising/i.test(text);
   }
 
   function matchesPrivacySelector(el) {
     return PRIVACY_SELECTORS.some(sel => {
+      try { return el.matches(sel); } catch (e) { return false; }
+    });
+  }
+
+  function hasExplicitPrivacyAttributes(el) {
+    return EXPLICIT_PRIVACY_ATTRIBUTE_SELECTORS.some(sel => {
       try { return el.matches(sel); } catch (e) { return false; }
     });
   }
@@ -48,6 +85,33 @@ const OverlayDetector = (() => {
     const idStr = el.id || '';
     const combined = classStr + ' ' + idStr;
     return PRIVACY_CLASS_ID_PATTERNS.some(p => p.test(combined));
+  }
+
+  function isLikelyConfirmationDialog(el, hasStrongPrivacySignal = false) {
+    if (!el || hasStrongPrivacySignal) return false;
+
+    const text = (el.textContent || '').toLowerCase().substring(0, 1200);
+    if (!CONFIRMATION_KEYWORDS.some(keyword => text.includes(keyword))) return false;
+
+    const buttons = Array.from(el.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"], a[href]'));
+    const buttonText = buttons
+      .map(btn => ((btn.innerText || btn.textContent || btn.getAttribute('aria-label') || '').trim().toLowerCase()))
+      .join(' ');
+
+    const hasConfirmFlowButtons = /confirm|cancel|delete|remove|discard|save|submit|continue|yes|no/.test(buttonText);
+    return hasConfirmFlowButtons;
+  }
+
+  function hasStrongPrivacySignal(el) {
+    if (!el) return false;
+
+    const privacyText = hasPrivacyText(el);
+    const privacyAttributes = hasExplicitPrivacyAttributes(el);
+    const privacyClass = hasPrivacyClassOrId(el);
+    const privacyRole = matchesPrivacySelector(el);
+    const hasIframeCMP = (privacyRole || privacyAttributes || privacyClass) && el.querySelector('iframe') && el.children.length <= 2;
+
+    return privacyText || privacyAttributes || privacyClass || hasIframeCMP;
   }
 
   function findOverlayCandidates() {
@@ -78,17 +142,19 @@ const OverlayDetector = (() => {
       const isFullWidth = rect.width >= window.innerWidth * 0.9;
       const privacyText = hasPrivacyText(el);
       const privacyRole = matchesPrivacySelector(el);
+      const privacyAttributes = hasExplicitPrivacyAttributes(el);
       const privacyClass = hasPrivacyClassOrId(el);
-      // An iframe-only container with dialog role is a strong CMP signal
-      const hasIframeCMP = privacyRole && el.querySelector('iframe') && el.children.length <= 2;
-      const hasAnyPrivacySignal = privacyText || privacyRole || privacyClass || hasIframeCMP;
+      const strongPrivacySignal = hasStrongPrivacySignal(el);
+      const hasAnyPrivacySignal = strongPrivacySignal || privacyRole;
+
+      if (isLikelyConfirmationDialog(el, strongPrivacySignal)) continue;
 
       // For relative/static elements: tiered privacy signal requirement
       if (isOther) {
-        // Tier 1: dialog role (with or without class/id) — likely a real modal
-        // Tier 2: class/id match + privacy text — strong cookie banner signal
+        // Tier 1: explicit privacy attributes or role with strong privacy text/class
+        // Tier 2: class/id match + privacy text
         // Tier 3: class/id match alone — weaker, needs larger size
-        const tier1 = privacyRole;
+        const tier1 = privacyAttributes || (privacyRole && strongPrivacySignal);
         const tier2 = privacyClass && privacyText;
         const tier3 = privacyClass;
         if (!tier1 && !tier2 && !tier3) continue;
@@ -97,17 +163,18 @@ const OverlayDetector = (() => {
       }
 
       // For absolute-positioned elements: require at least one privacy signal
-      if (isAbsolute && !hasAnyPrivacySignal) continue;
+      if (isAbsolute && !strongPrivacySignal) continue;
 
       // For fixed/sticky without privacy: apply strict thresholds
-      if (isOverlay && !hasAnyPrivacySignal) {
+      if (isOverlay && !strongPrivacySignal) {
         if (zIndex <= Z_INDEX_THRESHOLD) continue;
         if (coverage < VIEWPORT_COVERAGE_MIN && !isFullWidth) continue;
+        continue;
       }
 
       // For any position with privacy signal: apply relaxed thresholds
       if (hasAnyPrivacySignal) {
-        const effectiveCovMin = privacyClass ? VIEWPORT_COVERAGE_MIN_CLASSID : VIEWPORT_COVERAGE_MIN_PRIVACY;
+        const effectiveCovMin = (privacyClass || privacyAttributes) ? VIEWPORT_COVERAGE_MIN_CLASSID : VIEWPORT_COVERAGE_MIN_PRIVACY;
         if (coverage < effectiveCovMin && !isFullWidth) continue;
       }
 
@@ -130,5 +197,5 @@ const OverlayDetector = (() => {
     return candidates;
   }
 
-  return { findOverlayCandidates, hasPrivacyText };
+  return { findOverlayCandidates, hasPrivacyText, hasStrongPrivacySignal, isLikelyConfirmationDialog };
 })();

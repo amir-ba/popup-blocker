@@ -66,7 +66,6 @@ const ButtonClicker = (() => {
     /^okay$/,
     /^yes,?\s*i\s*agree$/,
     /^consent$/,
-    /^continue$/,
     /^accept\s*cookies?$/,
     /^accept\s*all\s*cookies?$/,
     /^allow\s*cookies?$/,
@@ -92,7 +91,7 @@ const ButtonClicker = (() => {
   ];
 
   const ACCEPT_ARIA_PATTERNS = [
-    /accept/i, /agree/i, /allow/i, /consent/i, /confirm/i,
+    /accept/i, /agree/i, /allow/i, /consent/i,
   ];
 
   // --- Class / ID patterns ---
@@ -106,7 +105,7 @@ const ButtonClicker = (() => {
   ];
 
   const ACCEPT_CLASS_PATTERNS = [
-    /accept/i, /agree/i, /allow/i, /consent/i, /confirm/i, /approve/i,
+    /accept/i, /agree/i, /allow/i, /consent/i, /approve/i,
   ];
 
   // --- Helpers ---
